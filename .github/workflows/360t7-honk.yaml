@@ -64,25 +64,30 @@ jobs:
         ./scripts/feeds install -p daeuniverse luci-lib-daeuniverse
         ./scripts/feeds install -p daeuniverse vmlinux-btf-builtin
 
-        # =====================================
         # 下载 Honk 核心源码
-        # =====================================
         cd feeds/daeuniverse/honk
 
-        if [ ! -d src/.git ]; then
+        # 如果源码不存在或不完整，重新下载
+        if [ ! -f src/Cargo.toml ]; then
+        rm -rf src
+
         echo "Downloading Honk core source..."
 
         git clone --depth=1 \
+        --branch v0.1.0-beta.7 \
         https://github.com/daeuniverse/honk src
         fi
 
-        # 检查源码
-        test -f src/go.mod || {
-        echo "ERROR: Honk source download failed!"
+        # 检查 Rust 项目的标志文件
+        if [ ! -f src/Cargo.toml ]; then
+        echo "ERROR: Honk Cargo.toml not found!"
+        ls -lah src/ 2>/dev/null || true
         exit 1
-        }
+        fi
 
         echo "Honk source downloaded successfully!"
+        echo "Honk version:"
+        grep -m1 '^version' src/Cargo.toml
 
         cd ../../..
      
