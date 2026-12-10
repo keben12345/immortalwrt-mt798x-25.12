@@ -64,6 +64,27 @@ jobs:
         ./scripts/feeds install -p daeuniverse luci-lib-daeuniverse
         ./scripts/feeds install -p daeuniverse vmlinux-btf-builtin
 
+        # =====================================
+        # 下载 Honk 核心源码
+        # =====================================
+        cd feeds/daeuniverse/honk
+
+        if [ ! -d src/.git ]; then
+        echo "Downloading Honk core source..."
+
+        git clone --depth=1 \
+        https://github.com/daeuniverse/honk src
+        fi
+
+        # 检查源码
+        test -f src/go.mod || {
+        echo "ERROR: Honk source download failed!"
+        exit 1
+        }
+
+        echo "Honk source downloaded successfully!"
+
+        cd ../../..
      
     - name: Fix Rust build
       run: |
