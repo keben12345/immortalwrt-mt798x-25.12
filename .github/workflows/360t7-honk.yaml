@@ -1,0 +1,18 @@
+    - name: Prepare feeds
+      run: |
+        cd openwrt
+
+        # 添加 Honk 软件源
+        echo "src-git daeuniverse https://github.com/daeuniverse/openwrt-packages.git" >> feeds.conf.default
+
+        # 更新软件源
+        ./scripts/feeds update -a
+
+        # 安装所有软件包
+        ./scripts/feeds install -a
+
+        # 单独安装 Honk 及管理界面
+        ./scripts/feeds install -p daeuniverse honk
+        ./scripts/feeds install -p daeuniverse luci-app-honk
+        ./scripts/feeds install -p daeuniverse luci-lib-daeuniverse
+        ./scripts/feeds install -p daeuniverse vmlinux-btf-builtin
