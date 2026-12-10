@@ -174,7 +174,7 @@ jobs:
 
         cd openwrt
 
-        make -j2
+        make -j1 V=s
 
 
     - name: Check generated images
