@@ -1,3 +1,50 @@
+name: Build ImmortalWrt 25.12-360T7-new
+
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #  - cron: '0 0 * * *'
+
+
+permissions:
+  contents: write
+
+
+jobs:
+  build:
+
+    runs-on: ubuntu-24.04
+
+
+    steps:
+
+    - name: Checkout config
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 1
+
+
+    - name: Free disk space
+      run: |
+        sudo rm -rf /usr/local/lib/android
+        sudo rm -rf /usr/share/dotnet
+        sudo rm -rf /opt/ghc
+        sudo apt-get clean
+
+        df -h
+
+
+    - name: Clone ImmortalWrt source
+      run: |
+
+        git clone \
+        --depth=1 \
+        -b 25.12 \
+        https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git \
+        openwrt
+
+
     - name: Prepare feeds
       run: |
         cd openwrt
@@ -16,3 +63,190 @@
         ./scripts/feeds install -p daeuniverse luci-app-honk
         ./scripts/feeds install -p daeuniverse luci-lib-daeuniverse
         ./scripts/feeds install -p daeuniverse vmlinux-btf-builtin
+
+     
+    - name: Fix Rust build
+      run: |
+        cd openwrt
+
+        echo "=========================================="
+        echo "Rust package information"
+        echo "=========================================="
+
+        RUST_MAKEFILE="feeds/packages/lang/rust/Makefile"
+
+        if [ ! -f "$RUST_MAKEFILE" ]; then
+          echo "ERROR: Rust Makefile not found!"
+          exit 1
+        fi
+
+        grep -nE \
+          'PKG_VERSION|PKG_RELEASE|RUST_VERSION|LLVM|download-ci-llvm' \
+          "$RUST_MAKEFILE" || true
+
+        echo "=========================================="
+        echo "Disable Rust CI LLVM download"
+        echo "=========================================="
+
+        # Rust 1.94.0 当前 Makefile 中：
+        #
+        # --set=llvm.download-ci-llvm=true
+        #
+        # 改为 false，避免 bootstrap 尝试下载
+        # 已不存在/不匹配的 CI LLVM artifact。
+
+        sed -i \
+          's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/g' \
+          "$RUST_MAKEFILE"
+
+        echo "=========================================="
+        echo "Verify Rust configuration"
+        echo "=========================================="
+
+        grep -n \
+          "download-ci-llvm" \
+          "$RUST_MAKEFILE" || true
+
+        echo "=========================================="
+        echo "Rust version"
+        echo "=========================================="
+
+        grep -n \
+          "PKG_VERSION" \
+          "$RUST_MAKEFILE" || true
+
+    - name: Apply config
+      run: |
+
+        cp defconfig/360T7.config \
+        openwrt/.config
+
+        cd openwrt
+
+        # ==============================
+        # Honk
+        # ==============================
+        cat >> .config <<'EOF'
+
+        CONFIG_PACKAGE_honk=y
+        CONFIG_PACKAGE_luci-app-honk=y
+        CONFIG_PACKAGE_luci-lib-daeuniverse=y
+        CONFIG_PACKAGE_vmlinux-btf-builtin=y
+
+        EOF
+
+        # cd openwrt
+        
+        # 修改默认 LAN IP 为 192.168.1.88
+        sed -i 's/192.168.1.1/192.168.1.88/g' package/base-files/files/bin/config_generate
+        
+        make defconfig
+        echo "===== Honk package check ====="
+
+        grep -E \
+          'CONFIG_PACKAGE_(honk|luci-app-honk|luci-lib-daeuniverse|vmlinux-btf-builtin)=y' \
+          .config || true
+
+        echo "===== Kernel BPF/BTF check ====="
+
+        grep -E \
+          'CONFIG_(BPF|BPF_SYSCALL|BPF_JIT|DEBUG_INFO_BTF|CGROUP_BPF|NET_CLS_ACT|NET_XGRESS)=' \
+          target/linux/mediatek/filogic/config-6.12 || true
+
+        echo "===== Target ====="
+
+        grep qihoo .config || true
+
+
+    - name: Download sources
+      run: |
+
+        cd openwrt
+
+        make download -j2
+
+        df -h
+
+
+
+    - name: Build firmware
+      run: |
+
+        cd openwrt
+
+        make -j2
+
+
+    - name: Check generated images
+      run: |
+
+        echo "===== Images ====="
+
+        ls -lh \
+        openwrt/bin/targets/mediatek/filogic/
+
+
+        echo "===== 360T7 ====="
+
+        find \
+        openwrt/bin/targets/mediatek/filogic \
+        -iname "*360t7*"
+
+
+        echo "===== ITB ====="
+
+        find \
+        openwrt/bin/targets/mediatek/filogic \
+        -name "*.itb"
+
+
+
+    - name: Prepare release files
+      run: |
+
+        mkdir release
+
+
+        cp openwrt/bin/targets/mediatek/filogic/*.itb \
+        release/ || true
+
+
+        cp openwrt/bin/targets/mediatek/filogic/sha256sums \
+        release/ || true
+
+
+        ls -lh release
+
+
+
+    - name: Create Release
+      uses: softprops/action-gh-release@v2
+
+      with:
+
+        tag_name:
+          build-${{ github.run_number }}
+
+        name:
+          360T7 ImmortalWrt 25.12 build-${{ github.run_number }}
+
+        body: |
+
+          ImmortalWrt 25.12
+
+          Device:
+          Qihoo 360T7
+
+          Kernel:
+          6.12
+
+
+        files: |
+          release/*.itb
+          release/sha256sums
+
+
+      env:
+
+        GITHUB_TOKEN:
+          ${{ secrets.GITHUB_TOKEN }}
