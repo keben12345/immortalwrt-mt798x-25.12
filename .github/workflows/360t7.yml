@@ -43,6 +43,27 @@ jobs:
         -b 25.12 \
         https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git \
         openwrt
+     
+    
+    - name: Modify 360T7 RAM to 512MB
+      run: |
+          cd openwrt
+
+          DTS="target/linux/mediatek/dts/mt7981b-qihoo-360t7-common.dtsi"
+
+          echo "===== Check original DTS ====="
+          grep -A4 "memory@40000000" "$DTS"
+
+          # Change RAM from 256MB to 512MB
+          sed -i 's/0x10000000/0x20000000/' "$DTS"
+
+          echo "===== Check modified DTS ====="
+          grep -A4 "memory@40000000" "$DTS"
+
+          # Verify modification
+          grep -q 'reg = <0 0x40000000 0 0x20000000>;' "$DTS" || exit 1
+
+          echo "360T7 RAM DTS modification successful!"
 
 
     - name: Prepare feeds
