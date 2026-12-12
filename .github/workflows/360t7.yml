@@ -66,13 +66,87 @@ jobs:
           echo "360T7 RAM DTS modification successful!"
 
 
+    
     - name: Prepare feeds
+      env:
+        OPENCLASH_VERSION: "v0.47.156"
       run: |
-
+        set -e
         cd openwrt
 
+        echo "======================================"
+        echo " Prepare feeds"
+        echo " OpenClash version: $OPENCLASH_VERSION"
+        echo "======================================"
+
+        # 1. 更新所有 feeds
         ./scripts/feeds update -a
+
+        # 2. 下载指定版本的 OpenClash 官方源码
+        TMP_DIR="$(mktemp -d)"
+        trap 'rm -rf "$TMP_DIR"' EXIT
+
+        git clone \
+          --depth=1 \
+          --single-branch \
+          --branch "$OPENCLASH_VERSION" \
+          https://github.com/vernesong/OpenClash.git \
+          "$TMP_DIR/OpenClash"
+
+        # 3. 设置源码目录
+        SRC_DIR="feeds/luci/applications/luci-app-openclash"
+        UPSTREAM="$TMP_DIR/OpenClash/luci-app-openclash"
+
+        # 4. 检查目录和 Makefile
+        if [ ! -d "$SRC_DIR" ] || [ -L "$SRC_DIR" ]; then
+          echo "ERROR: Invalid OpenClash feed directory!"
+          exit 1
+        fi
+
+        if [ ! -f "$UPSTREAM/Makefile" ]; then
+          echo "ERROR: Official OpenClash source not found!"
+          exit 1
+        fi
+
+        # 5. 清理旧版源码
+        find "$SRC_DIR" -mindepth 1 -maxdepth 1 \
+          -exec rm -rf {} +
+
+        # 6. 替换为官方指定版本完整源码
+        cp -a "$UPSTREAM/." "$SRC_DIR/"
+
+        # 7. 检查版本号
+        EXPECTED_VERSION="${OPENCLASH_VERSION#v}"
+        ACTUAL_VERSION="$(sed -n 's/^PKG_VERSION:=//p' "$SRC_DIR/Makefile" | head -n 1)"
+
+        echo "Expected version: $EXPECTED_VERSION"
+        echo "Actual version:   $ACTUAL_VERSION"
+
+        if [ "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]; then
+          echo "ERROR: OpenClash version mismatch!"
+          exit 1
+        fi
+
+        echo "OpenClash source replacement successful!"
+
+        # 8. 安装所有 feeds
         ./scripts/feeds install -a
+
+        # 9. 最终检查安装后的 OpenClash 版本
+        INSTALLED_MK="package/feeds/luci/luci-app-openclash/Makefile"
+
+        if [ ! -f "$INSTALLED_MK" ]; then
+          echo "ERROR: OpenClash feed installation failed!"
+          exit 1
+        fi
+
+        grep '^PKG_VERSION:=' "$INSTALLED_MK"
+
+        echo "======================================"
+        echo " All feeds installed successfully!"
+        echo " OpenClash: $ACTUAL_VERSION"
+        echo "======================================"
+
 
      
     - name: Fix Rust build
